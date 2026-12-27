@@ -1,5 +1,5 @@
 // Keeps the site working offline. Code is fetched fresh when online; the big Python files are kept after the first download.
-const C='hq-1',SHELL=['./','index.html','host.js','qr.js','data.js','study.js','run.js','setup.sql','icon.svg','lib/codemirror.css','lib/codemirror.js','lib/python.js','lib/sql.js','lib/closebrackets.js','lib/matchbrackets.js'];
+const C='hq-2',SHELL=['./','index.html','host.js','qr.js','data.js','study.js','run.js','setup.sql','icon.svg','lib/codemirror.css','lib/codemirror.js','lib/python.js','lib/sql.js','lib/closebrackets.js','lib/matchbrackets.js'];
 addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(SHELL)).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 const keep=(q,r)=>{if(r.ok||r.type==='opaque'){const k=r.clone();caches.open(C).then(c=>c.put(q,k)).catch(()=>{})}return r};
