@@ -61,6 +61,34 @@ if os.path.exists(p):
         if not re.search(r'(?i)canada|, on$|ontario|toronto|markham|mississauga|vaughan|scarborough|oakville|oshawa|pickering|whitby',loc): continue
         add(x['company'],x['role_title'],loc,'Summer 2027' if re.search(r'(?i)summer|may',x['role_title']) else '',u,x['posted_at'][:10],'iship-scan'); n+=1
     status['iship-scan']=n
+WIDE={'Simplify','intern-radar'}  # lists that also carry US postings
+def feedjson(name,label,file,co,ro,term,url,posted,loc='location',keep=lambda x:True):
+    p=path(name,*file.split('/'))
+    if not os.path.exists(p): return
+    try:
+        d=json.load(open(p,encoding='utf-8')); d=d if isinstance(d,list) else d.get('jobs') or d.get('roles') or []; n=0
+        for x in d:
+            if not keep(x): continue
+            l=x.get(loc) or ''; l='; '.join(map(str,l)) if isinstance(l,list) else l
+            t=x.get(term) or '' if term else ''; t=', '.join(map(str,t)) if isinstance(t,list) else str(t)
+            add(x.get(co) or '',x.get(ro) or '',l,t,x.get(url) or '',str(x.get(posted) or '')[:10],label); n+=1
+        status[label]=n
+    except (ValueError,TypeError,AttributeError,KeyError) as e: print('skipped',label,type(e).__name__)
+open_=lambda x:(x.get('status') or 'open')=='open'
+feedjson('radar','intern-radar','state/feed.json','company','title','term','url','posted_at')
+feedjson('coawp','coawp','listings.json','company','title','terms','apply_url','posted','locations')
+feedjson('tony','canada-coop','data/roles.json','company','title','term','url','posted',keep=lambda x:x.get('type')=='Co-op/Intern')
+feedjson('fx','fxtiion','listings.json','company','role','term','url','date_posted',keep=open_)
+feedjson('frogg','frogg','listings.json','company','role','term','link','date_posted',keep=open_)
+p=path('ottawa','README.md')
+if os.path.exists(p):
+    n=0
+    for ln in open(p,encoding='utf-8'):
+        m=re.match(r'\| \[(.+?)\]\((https?://[^\s]+)\) \| (.+?) \| .+? \| (.+?) \| (.+?) \| (.+?) \|',ln)
+        if not m: continue
+        w=m[6].lower().strip(); g=re.match(r'(\d+) (day|week|month)',w); off=0 if re.search('today|hour|minute|just',w) else 1 if 'yesterday' in w else int(g[1])*{'day':1,'week':7,'month':30}[g[2]] if g else None
+        add(m[3],m[1],m[4],m[5].replace('-','') if m[5].strip()=='-' else m[5],m[2],(NOW.date()-datetime.timedelta(days=off)).isoformat() if off is not None else date(m[6]),'toronto/ottawa radar'); n+=1
+    status['toronto/ottawa radar']=n
 def key(u):
     m=re.search(r'(R[-_]?\d{5,}|JR\d+|jobId=\d+|jobs/\d+|/\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{20,})',u,re.I)
     host=re.sub(r'^https?://(www\.)?','',u).split('/')[0]
@@ -71,11 +99,12 @@ for r in rows:
     segs=[g.strip() for g in r['loc'].split(';')]; segs=[g for g in segs if not re.search(US,g.lower())]
     t=r['role'].lower(); l='; '.join(segs).lower(); r['loc']='; '.join(sorted(segs,key=lambda g:not re.search(GTA,g.lower()))); tm=(r['term']+' '+r['role']).lower()
     if re.search(NOROLE,t) or not re.search(ROLE,t): continue
-    if not re.search(r'intern|co-?op|student|summer|apprentice|work term|placement',t+' '+(' intern' if r['src'] in('Simplify','negarprh','Canadian list') else '')): continue
-    canada=re.search(r'canada|, on\b|ontario|, bc\b|, qc\b|, ab\b',l) or r['src']!='Simplify'
+    if not re.search(r'intern|co-?op|student|summer|apprentice|work term|placement',t+' '+(' intern' if r['src'] in('Simplify','negarprh','Canadian list','coawp','canada-coop','fxtiion','frogg') else '')): continue
+    canada=re.search(r'canada|, on\b|ontario|, bc\b|, qc\b|, ab\b',l) or r['src'] not in WIDE
     nyc=re.search(r'\bnyc\b|new york',l)
     gta=re.search(GTA,l); ont=re.search(ONT,l) and canada
     remote=re.search(REM,l) and canada and not re.search(r'remote in usa$',l)
+    if r['src'] in WIDE and not canada: continue
     if not(gta or ont or remote or l.strip()=='canada'): continue
     if r['deg'] and not any(d.startswith('Bachelor') or d.startswith('Associate') for d in r['deg']): continue
     yrs=set(re.findall(r'20\d\d',tm))
@@ -131,6 +160,6 @@ for r in uniq:
     k=(re.sub(r'\W','',r['co'].lower()).replace('royalbankofcanada','rbc').replace('tdbank','td'),re.sub(r'\W','',re.sub(r'\(.*?\)|20\d\d|summer|intern(ship)?|co-?op|student|months?|\d','',r['role'].lower())))
     if k not in by or r['score']>by[k]['score']: by[k]=r
 items=sorted(by.values(),key=lambda r:(-r['score'],r['posted']))
-items=items[:220]
+items=items[:280]
 json.dump(dict(updated=NOW.isoformat(timespec='seconds'),sources=status,count=len(items),items=items),open(OUT,'w'),ensure_ascii=False)
 print(len(rows),'rows,',len(items),'kept',status)
