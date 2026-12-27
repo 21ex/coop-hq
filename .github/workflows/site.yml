@@ -1,0 +1,53 @@
+name: Site
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: '23 */3 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: site, cancel-in-progress: false }
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Refresh postings
+        id: feed
+        if: github.event_name != 'push'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          MIN_SCORE: ${{ vars.MIN_SCORE }}
+        run: |
+          bash tools/pull.sh
+          python3 -I tools/feed.py feeds out.json
+          python3 -I -c "import json; d=json.load(open('out.json')); assert d['count']>=60 and len(d['sources'])>=3, 'Too few postings, keeping the old list'"
+          cp feed.json old.json && mv out.json feed.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add feed.json && git commit -qm 'Refresh postings'
+          git pull -q --rebase && git push -q
+          python3 -I tools/notify.py old.json feed.json "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY#*/}/" || echo '::warning::Discord message was not sent'
+      - name: Collect the site
+        run: |
+          mkdir _site
+          cp -r index.html *.js setup.sql feed.json manifest.webmanifest robots.txt icon* lib py _site/
+          curl -fsSL https://registry.npmjs.org/pyodide/-/pyodide-0.27.7.tgz | tar -xzO package/pyodide.asm.wasm > _site/py/pyodide.asm.wasm
+          echo 'a50dd1843f805a0b7c45b61037ee0d7b26dfe85efe0e18ef95a34ad24e401f5f  _site/py/pyodide.asm.wasm' | sha256sum -c
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: _site }
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: Keep the free database awake
+        if: github.event_name != 'push'
+        env: { HQ_LINK: '${{ secrets.HQ_LINK }}' }
+        run: |
+          [ -n "$HQ_LINK" ] || exit 0
+          python3 -I - <<'PY' || echo '::warning::Supabase did not answer. It may be paused.'
+          import json, os, urllib.parse, urllib.request
+          a, b, k = [urllib.parse.unquote(x) for x in urllib.parse.unquote(os.environ['HQ_LINK'].split('#k=')[-1].strip()).split('~')]
+          h = {'Content-Type': 'application/json', 'apikey': b, **({'Authorization': 'Bearer ' + b} if b.startswith('eyJ') else {})}
+          u = (a if a.startswith('http') else f'https://{a}.supabase.co') + '/rest/v1/rpc/hq_sync'
+          urllib.request.urlopen(urllib.request.Request(u, json.dumps({'k': k, 'since': 10**15}).encode(), h), timeout=30)
+          PY
