@@ -20,7 +20,8 @@ jobs:
           MIN_SCORE: ${{ vars.MIN_SCORE }}
         run: |
           bash tools/pull.sh
-          python3 -I tools/feed.py feeds out.json
+          python3 -I tools/boards.py tools/boards.json feeds/boards.json || echo '::warning::Company boards were skipped'
+          python3 -I tools/feed.py feeds out.json feed.json
           python3 -I -c "import json; d=json.load(open('out.json')); assert d['count']>=60 and len(d['sources'])>=3, 'Too few postings, keeping the old list'"
           cp feed.json old.json && mv out.json feed.json
           git config user.name 'github-actions[bot]'

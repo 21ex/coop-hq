@@ -42,7 +42,7 @@ function write(p,data){load();const cur=mem.docs[p]??null;if(eq(cur,data))return
 /* postings come from feed.json, which the GitHub workflow refreshes. Private wording comes from kit/labels. */
 let feed=null,feedAt=0;
 async function getFeed(){try{const r=await fetch('feed.json',{cache:'no-cache'});if(r.ok){feed=await r.json();feedAt=Date.now()}}catch{}feed||={items:[]};tell(new Set(['feed/latest']))}
-function shownFeed(){if(!feed)return null;const L=load().docs['kit/labels'];if(!L)return feed;const items=feed.items.map(x=>{const t=L.tracks?.[x.track],y={...x};if(t){y.resume=t.resume||x.resume;if(t.why)y.why=[t.why,...x.why.split(', ').slice(1)].join(', ')}for(const c of L.cos||[])if(x.co.toLowerCase().includes(c.co)){y.score=Math.max(0,y.score+c.d);y.why+=', '+c.why}return y});return{...feed,items:items.sort((a,b)=>b.score-a.score)}}
+function shownFeed(){if(!feed)return null;const L=load().docs['kit/labels'];if(!L)return feed;const items=feed.items.map(x=>{const t=L.tracks?.[x.track],y={...x};if(t){y.resume=t.resume||x.resume;if(t.why){const w=x.why.split(', ');w[1]=t.why;y.why=w.join(', ')}}for(const c of L.cos||[])if(x.co.toLowerCase().includes(c.co)){y.score=Math.max(0,y.score+c.d);y.why+=', '+c.why}return y});return{...feed,items:items.sort((a,b)=>b.score-a.score)}}
 
 /* the small database the page talks to */
 const val=p=>p==='feed/latest'?shownFeed():load().docs[p]??null;

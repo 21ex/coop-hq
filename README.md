@@ -4,7 +4,7 @@ A co-op search dashboard: live postings, tracker, and coding and interview pract
 
 - `index.html`, `host.js`: the page, and the layer that stores data on the device and syncs it
 - `setup.sql`: the one table and two functions it needs in Supabase
-- `tools/`: pulls eleven public internship trackers, scores each posting, and sends new ones to Discord
+- `tools/`: reads 19 public internship lists and 146 company job boards, scores each posting, and sends new ones to Discord
 - `.github/workflows/site.yml`: refreshes `feed.json` every three hours and deploys the site
 
 No personal data lives in this repo. Applications, notes and code sit in your own Supabase project, behind a private link.
