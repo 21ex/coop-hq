@@ -31,8 +31,9 @@ jobs:
           python3 -I tools/notify.py old.json feed.json "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY#*/}/" || echo '::warning::Discord message was not sent'
       - name: Collect the site
         run: |
+          python3 -I tools/brief.py feed.json brief.txt
           mkdir _site
-          cp -r index.html *.js setup.sql feed.json manifest.webmanifest robots.txt icon* lib py _site/
+          cp -r index.html *.js setup.sql feed.json manifest.webmanifest robots.txt brief.txt icon* lib py _site/
           curl -fsSL https://registry.npmjs.org/pyodide/-/pyodide-0.27.7.tgz | tar -xzO package/pyodide.asm.wasm > _site/py/pyodide.asm.wasm
           echo 'a50dd1843f805a0b7c45b61037ee0d7b26dfe85efe0e18ef95a34ad24e401f5f  _site/py/pyodide.asm.wasm' | sha256sum -c
       - uses: actions/configure-pages@v6
