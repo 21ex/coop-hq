@@ -1,0 +1,29 @@
+name: Clock
+# Keeps the postings fresh without GitHub's own timer, which is late or never starts on new repos.
+# The "timer" environment has a wait timer of 180 minutes (Settings, Environments). Waiting uses no machine time.
+# When the wait ends this refreshes the list and starts the next wait. The Site workflow restarts it if it ever stops.
+on:
+  workflow_dispatch:
+    inputs:
+      test: { description: 'Refresh once now, without starting another wait', type: boolean, default: false }
+permissions: { contents: read, actions: write }
+concurrency: { group: clock, cancel-in-progress: false }
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: timer
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TEST: '${{ inputs.test }}' }
+    steps:
+      - name: Refresh, then wait again
+        run: |
+          try() { for i in 1 2 3 4; do "$@" && return 0; sleep $((i * 10)); done; return 1; }
+          if [ "$TEST" = true ]; then try gh workflow run site.yml --ref main; exit; fi
+          began=$(try gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" -q .run_started_at)
+          waited=$(( ( $(date +%s) - $(date -d "$began" +%s) ) / 60 ))
+          echo "Waited $waited minutes"
+          if [ "$waited" -lt 60 ]; then
+            echo "::warning::The timer environment has no wait set, so the clock stopped. Set its wait timer to 180 minutes."; exit 0
+          fi
+          try gh workflow run clock.yml --ref main
+          try gh workflow run site.yml --ref main

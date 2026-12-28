@@ -4,7 +4,7 @@ on:
   # Asks twice an hour because GitHub drops some timed runs. The check below only refreshes when the list is about three hours old.
   schedule: [{ cron: '11,41 * * * *' }]
   workflow_dispatch:
-permissions: { contents: write, pages: write, id-token: write }
+permissions: { contents: write, pages: write, id-token: write, actions: write }
 concurrency: { group: site, cancel-in-progress: false }
 jobs:
   due:
@@ -76,3 +76,15 @@ jobs:
           u = (a if a.startswith('http') else f'https://{a}.supabase.co') + '/rest/v1/rpc/hq_sync'
           urllib.request.urlopen(urllib.request.Request(u, json.dumps({'k': k, 'since': 10**15}).encode(), h), timeout=30)
           PY
+  clock:
+    if: always()
+    needs: due
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - name: Start the clock if it is not running
+        run: |
+          n=$(gh api "repos/$GH_REPO/actions/workflows/clock.yml/runs?per_page=10" -q '[.workflow_runs[] | select(.status != "completed")] | length')
+          echo "Clocks running: $n"
+          [ "$n" != 0 ] || gh workflow run clock.yml --ref main
