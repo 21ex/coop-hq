@@ -1,6 +1,11 @@
 /* Co-op HQ host: keeps data on this device, syncs it through your own Supabase project, no sign-in. */
 (()=>{
-const LS=localStorage,$h=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* This site's own Supabase project. The key is the publishable one; data opens only with a password or a private link. */
+const CFG={u:'https://qrfexmmvykzzpqgjpdms.supabase.co',a:'sb_publishable_vQoAnPzfRaJxSBJiShkC5A_93YCuefy'};
+/* On a shared computer everything lives in this tab only, and a tab brought back later is signed out. */
+const SS=sessionStorage;if(SS.hqshared&&Date.now()-(+SS.hqseen||0)>12e4)SS.clear();
+const shared=!!SS.hqshared,LS=shared?SS:localStorage;if(shared){const beat=()=>SS.hqseen=Date.now();beat();setInterval(beat,10000)}
+const $h=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const J=JSON.stringify,eq=(a,b)=>J(sortK(a))===J(sortK(b)),obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const sortK=x=>Array.isArray(x)?x.map(sortK):obj(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sortK(x[k])])):x;
 const copyOf=x=>x==null?x:JSON.parse(J(x));
@@ -23,20 +28,20 @@ const base=()=>location.origin+location.pathname,url=()=>base()+'#k='+pack(link)
 async function rpc(l,fn,body){const h={'Content-Type':'application/json',apikey:l.a};if(l.a.startsWith('eyJ'))h.Authorization='Bearer '+l.a;let r;
  try{r=await fetch(l.u+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:J(body),signal:AbortSignal.timeout(12000)})}catch{throw Error(navigator.onLine===false?'You are offline.':'Could not reach your Supabase project. If it has been idle for a week it may be paused: open it in Supabase and resume it.')}
  if(r.ok)return r.json();const t=await r.json().catch(()=>({}));
- throw Error(r.status===404?'The setup SQL has not been run in this project yet.':/hq key/.test(t.message||'')?'This link no longer works. Open the newest one from another device.':r.status===401?'Supabase did not accept the publishable key. Copy it again.':t.message||'Supabase answered with error '+r.status)}
+ throw Error(r.status===404?'The setup SQL has not been run in this project yet.':/hq key/.test(t.message||'')?l.s?'This device was signed out. Please sign in again.':'This link no longer works. Sign in with your password, or open the newest link.':r.status===401?'Supabase did not accept the publishable key. Copy it again.':t.message||'Supabase answered with error '+r.status)}
 
 /* sync */
-let busy=null,again=0,timer,st={ok:0,err:''},subs=[];
-const status=()=>{const e=$h('#sync');if(e){e.textContent=!link?'On this device only':st.err?'Not synced':busy?'Syncing':Object.keys(load().base).length?'Saving':'Synced';e.className='syn'+(st.err?' off':!link?' loc':'');e.title=st.err||''}const p=$h('#syncmsg');if(p)p.textContent=st.err||(st.ok?'Last synced '+new Date(st.ok).toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'}):'')};
+let busy=null,again=0,timer,st={ok:0,err:'',pw:false},subs=[];
+const status=()=>{const e=$h('#sync');if(e){e.textContent=!link?'On this device only':st.err?'Not synced':busy?'Syncing':Object.keys(load().base).length?'Saving':'Synced';e.className='syn'+(st.err?' off':!link?' loc':'');e.title=st.err||''}const p=$h('#syncmsg'),q=$h('#pwmsg');if(q&&link)q.textContent=st.pw?'A password is set.':'No password yet. Set one to sign in from any computer.';if(p)p.textContent=st.err||(st.ok?'Last synced '+new Date(st.ok).toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'}):'')};
 const soon=(ms=500)=>{clearTimeout(timer);timer=setTimeout(sync,ms);status()};
-function sync(){if(!link)return Promise.resolve();if(busy){again=1;return busy}busy=run().then(()=>{st={ok:Date.now(),err:''}},e=>{st.err=e.message;clearTimeout(timer);timer=setTimeout(sync,20000)}).finally(()=>{busy=null;status();if(again){again=0;soon(50)}});status();return busy}
+function sync(){if(!link)return Promise.resolve();if(busy){again=1;return busy}busy=run().then(()=>{st={...st,ok:Date.now(),err:''}},e=>{if(link.s&&/sign in again/.test(e.message)&&(shared||!Object.keys(load().base).length)){wipe('You were signed out.');return}st.err=e.message;clearTimeout(timer);timer=setTimeout(sync,20000)}).finally(()=>{busy=null;status();if(again){again=0;soon(50)}});status();return busy}
 async function run(){for(let n=0;n<40;n++){load();const ps=Object.keys(mem.base).slice(0,80),sent={},ops=[];
   for(const p of ps){sent[p]=copyOf(mem.docs[p]??null);const o=diff(mem.base[p],sent[p]);if(o)ops.push({path:p,...o});else delete mem.base[p]}
   const r=await rpc(link,'hq_sync',{k:link.k,since:mem.v||0,ops});load();const ch=new Set;
   for(const d of r.docs){const ref=d.path in sent?sent[d.path]:d.path in mem.base?mem.base[d.path]:undefined,cur=mem.docs[d.path]??null,o=ref===undefined?null:diff(ref,cur),nx=apply(o,d.data);
    if(o)mem.base[d.path]=d.data;else delete mem.base[d.path];if(!eq(nx,cur)){if(nx==null)delete mem.docs[d.path];else mem.docs[d.path]=nx;ch.add(d.path)}}
   for(const p in sent)if(p in mem.base&&!r.docs.some(d=>d.path===p)&&eq(mem.docs[p]??null,sent[p]))delete mem.base[p];
-  mem.v=r.v;save();tell(ch);if(!Object.keys(mem.base).length)return}}
+  mem.v=r.v;st.pw=!!r.pw;save();tell(ch);if(!Object.keys(mem.base).length)return}}
 function write(p,data){load();const cur=mem.docs[p]??null;if(eq(cur,data))return;if(!(p in mem.base))mem.base[p]=copyOf(cur);if(data==null)delete mem.docs[p];else mem.docs[p]=copyOf(data);save();tell(new Set([p]));link?soon():status()}
 
 /* postings come from feed.json, which the GitHub workflow refreshes. Private wording comes from kit/labels. */
@@ -68,6 +73,11 @@ function mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
    r.onerror=e=>{if(e.error==='no-speech')return;want=false;no({code:/not-allowed|service/.test(e.error)?'not_granted':e.error})};r.onend=()=>{if(want)try{r.start();return}catch{}fire('s',{state:'idle'})};r.start()})}}
 window.claude={use:async n=>n==='db'?db:n==='sample'?sample:n==='downloads'?downloads:n==='dictation'?mic():null};
 
+/* password sign-in: the password never leaves the browser, only a slow hash of it */
+const hash=async pw=>{const e=new TextEncoder,k=await crypto.subtle.importKey('raw',e.encode(pw.normalize('NFKC')),'PBKDF2',false,['deriveBits']);return[...new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:e.encode('coop-hq '+CFG.u),iterations:600000},k,256))].map(x=>x.toString(16).padStart(2,'0')).join('')};
+const wipe=msg=>{for(const S of[LS,SS])for(const k of['hqdb','hq','hqlink','hqlocal','hqnewkey','hqshared','hqseen'])S.removeItem(k);link=null;if(msg)SS.hqmsg=msg;history.replaceState(null,'',location.pathname);location.reload()};
+async function signOut(force){const b=$h('#sync');if(!force&&Object.keys(load().base).length){if(b)b.textContent='Saving';await sync();if(Object.keys(load().base).length){st.out=1;window.toast('Some changes are not saved online yet. Press Sign out again to leave anyway.');return}}if(link?.s)await rpc(link,'hq_logout',{k:link.k}).catch(()=>{});wipe('You are signed out.')}
+
 /* screens */
 const note=t=>{const e=$h('#toast');if(e&&window.toast)window.toast(t);else console.warn(t)};
 const rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[x%56]).join('');
@@ -85,16 +95,21 @@ async function sqlFor(k){sqlText??=await(await fetch('setup.sql')).text();return
 function gate(){return new Promise(done=>{
  const h=location.hash.startsWith('#k=')?parse(location.hash):null;
  const open=()=>{document.body.classList.remove('setup');if(location.hash.startsWith('#k='))history.replaceState(null,'',app&&ios?location.href:'#today');done()};
- if(h){const same=link&&J(h)===J(link);if(!same){if(link)Object.assign(mem,{v:0});setLink(h);load();mem.v=0;save()}
+ if(h&&shared)SS.clear();if(h){const same=link&&J(h)===J(link);if(!same){if(link)Object.assign(mem,{v:0});setLink(h);load();mem.v=0;save()}
   if(same||app)return open();
   page(`<h1>This device is linked</h1><p>Your tracker, streak and code are loading here now. There is no password to type again.</p><p><strong>Put it on your home screen.</strong> ${homeTip}</p><div class="r"><button id="hgo">Open Co-op HQ</button></div>`);$h('#hgo').onclick=open;return}
  if(link||LS.getItem('hqlocal'))return open();
  welcome(open)})}
-function welcome(open){page(`<h1>Welcome to Co-op HQ</h1><p>Set this up once. After that it opens straight to your page on every device.</p>
- <div class="r"><button id="hset">Set up syncing</button><button class="g" id="hloc">Use it on this device only</button></div>
- <label>Already set up on another device? Paste your link<input id="hlink" autocomplete="off" placeholder="https://…#k=…"></label><div class="r"><button class="g" id="huse">Link this device</button></div><p class="m" id="herr" role="alert"></p>`);
- $h('#hset').onclick=()=>setup(open);$h('#hloc').onclick=()=>{LS.setItem('hqlocal','1');first(open)};
- $h('#huse').onclick=async()=>{const l=parse($h('#hlink').value);if(!l)return $h('#herr').textContent='That link is not complete. Copy all of it, including the part after #k=.';$h('#herr').textContent='Checking…';try{await rpc(l,'hq_sync',{k:l.k,since:1e15,ops:[]});setLink(l);open()}catch(e){$h('#herr').textContent=e.message}}}
+function welcome(open){const msg=SS.hqmsg||'';SS.removeItem('hqmsg');page(`<h1>Sign in</h1>${msg?`<p>${E(msg)}</p>`:''}
+ <form id="hform" class="s"><input type="text" name="username" autocomplete="username" value="coop-hq" hidden><label>Password<input id="hpw" type="password" autocomplete="current-password" autofocus></label>
+ <label class="hck"><input type="checkbox" id="hkeep"> <span>Keep me signed in. Only tick this on your own device.</span></label><div class="r"><button id="hin">Sign in</button></div></form><p id="herr" role="alert"></p>
+ <details><summary>Other ways in</summary><label>Paste your private link<input id="hlink" autocomplete="off" placeholder="https://…#k=…"></label><div class="r"><button class="g" id="huse">Link this device</button><button class="g" id="hloc">Try it without an account</button><button class="t" id="hset">Use a different Supabase project</button></div></details>`);
+ const er=t=>$h('#herr').textContent=t;$h('#hpw').focus();
+ $h('#hform').onsubmit=async e=>{e.preventDefault();const pw=$h('#hpw').value,b=$h('#hin'),keep=$h('#hkeep').checked;if(!pw)return er('Type your password.');b.disabled=true;er('Signing in…');
+  try{const r=await rpc(CFG,'hq_login',{p:await hash(pw),keep});if(r.k){const l=J({...CFG,k:r.k,s:1});if(keep)localStorage.setItem('hqlink',l);else{SS.hqshared='1';SS.hqseen=Date.now();SS.hqlink=l}history.replaceState(null,'','#today');return location.reload()}
+   er(r.none?'No password has been set yet. On a device that already opens Co-op HQ, go to Kit, then Sign-in, and choose one.':r.wait?`Too many wrong tries. Try again in ${r.wait} minute${r.wait>1?'s':''}.`:'That password is not right.')}catch(x){er(x.message)}b.disabled=false;$h('#hpw').select()};
+ $h('#hset').onclick=()=>setup(open);$h('#hloc').onclick=()=>{LS.setItem('hqlocal','1');open()};
+ $h('#huse').onclick=async()=>{const l=parse($h('#hlink').value);if(!l)return er('That link is not complete. Copy all of it, including the part after #k=.');er('Checking…');try{await rpc(l,'hq_sync',{k:l.k,since:1e15,ops:[]});setLink(l);open()}catch(e){er(e.message)}}}
 function setup(open,back){page(`<h1>Set up syncing</h1><p>About five minutes, once. Your data goes into a free Supabase project that you own.</p>
  <ol class="stp2"><li><strong>Open a project.</strong> Make a new free one, or use one you have. <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Open Supabase</a></li>
  <li><strong>Run the setup.</strong> Copy this, paste it into the SQL Editor there, and press Run. It is safe to run twice. <span class="r"><button class="g" id="hsql">Copy the setup SQL</button></span></li>
@@ -108,8 +123,9 @@ function first(open){page(`<h1>Bring your data in</h1><p>Choose the backup file 
 
 window.HOST={box:LS,ready:async()=>{await gate();load();if(link&&!mem.v){$h('#view').innerHTML='<div class="w" style="padding-block:40px"><p>Bringing your data in…</p></div>';await sync();if(!mem.v){page(`<h1>Could not sync yet</h1><p>${E(st.err)}</p><div class="r"><button onclick="location.reload()">Try again</button></div>`);return new Promise(()=>{})}}
   else if(link)await Promise.race([sync(),new Promise(r=>setTimeout(r,1500))]);live=true;getFeed();status()},status,
- kit:()=>`<section class="sec s" id="devices"><h2>Your devices</h2>${link?`<p class="m">Scan this with a phone, or send yourself the link. Anyone who has it can open your tracker, so treat it like a password.</p><details><summary>Show the code and link</summary><div class="qr">${qr(url())}</div></details><div class="r"><button data-act="hlink">Copy my link</button><button class="g" data-act="hrekey">Make a new link</button></div><p class="m" id="syncmsg">${E(st.err)}</p>`:`<p class="m">Everything is saved on this device only. Turn on syncing to use it on your phone too.</p><div class="r"><button data-act="hsetup">Set up syncing</button></div>`}<div class="r"><button class="g" data-act="hbackup">Download a backup</button><button class="g" data-act="hrestore">Restore from a backup</button><input type="file" id="hf2" accept=".json,application/json" hidden></div></section>`,
- acts:{hlink:async()=>window.toast(await clip(url())?'Link copied. Send it only to yourself.':'Copying was blocked by the browser'),hbackup:()=>{backup()},hsetup:()=>setup(()=>location.reload(),()=>location.reload()),
+ kit:()=>`<section class="sec s" id="signin"><h2>Sign-in</h2>${link?`${shared?'<p class="m">You are on a shared computer. Nothing stays here after you sign out or close this tab.</p>':`<p class="m">${link.s?'You stay signed in here until you press Sign out.':'This device is linked, so it opens without signing in.'} <span id="pwmsg"></span></p><form id="pwform" class="f4" onsubmit="return false"><input type="text" name="username" autocomplete="username" value="coop-hq" hidden><label>New password<input id="hq-pw" type="password" autocomplete="new-password" placeholder="At least 10 characters"></label><label>Type it again<input id="hq-pw2" type="password" autocomplete="new-password"></label></form>`}<div class="r">${shared?'':'<button data-act="hpass">Save password</button>'}<button class="${shared?'':'g'}" data-act="hout">Sign out</button></div>`:`<p class="m">Everything is saved on this device only. Sign in to use it everywhere.</p><div class="r"><button data-act="hsignin">Sign in</button></div>`}<p class="m" id="syncmsg">${E(st.err)}</p></section>${shared?'':`<section class="sec s" id="devices"><h2>Your devices</h2>${link&&!link.s?`<p class="m">On a phone or computer you own, scan this instead of typing the password. Anyone who has it can open your tracker.</p><details><summary>Show the code</summary><div class="qr">${qr(url())}</div></details><div class="r"><button class="g" data-act="hlink">Copy my link</button><button class="g" data-act="hrekey">Make a new link</button></div>`:'<p class="m">On another device, open this site and sign in.</p>'}<div class="r"><button class="g" data-act="hbackup">Download a backup</button><button class="g" data-act="hrestore">Restore from a backup</button><input type="file" id="hf2" accept=".json,application/json" hidden></div></section>`}`,
+ acts:{hlink:async()=>window.toast(await clip(url())?'Link copied. Send it only to yourself.':'Copying was blocked by the browser'),hbackup:()=>{backup()},hout:()=>signOut(st.out),hsignin:()=>{LS.removeItem('hqlocal');location.reload()},
+  hpass:async()=>{const a=$h('#hq-pw').value,b=$h('#hq-pw2').value;if(a.length<10)return window.toast('Use at least 10 characters. A few random words work well.');if(a!==b)return window.toast('The two passwords do not match');try{await rpc(link,'hq_password',{k:link.k,p:await hash(a)});st.pw=true;$h('#hq-pw').value=$h('#hq-pw2').value='';status();window.toast('Password saved. Other computers that used an old one are signed out.')}catch(e){window.toast(e.message)}},
   hrestore:()=>{const f=$h('#hf2');f.onchange=async()=>{try{const n=await restore(f.files[0]);window.toast(`Restored ${n} items`)}catch(e){window.toast(e.message)}};f.click()},
   hrekey:async()=>{const k=rnd(32);try{await rpc(link,'hq_rekey',{k:link.k,h:await sha(k)});setLink({...link,k});window.toast('New link made. Other devices need it to keep syncing.');dispatchEvent(new Event('hashchange'))}catch(e){window.toast(e.message)}}}};
 if('serviceWorker'in navigator&&location.protocol!=='file:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));

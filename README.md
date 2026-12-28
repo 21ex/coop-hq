@@ -9,26 +9,16 @@ A co-op search dashboard: live postings, tracker, and coding and interview pract
 
 No personal data lives in this repo. Applications, notes and code sit in your own Supabase project, behind a private link.
 
-## Put it online
+## Setup
 
-1. Make a **public** repo on GitHub called `coop-hq`, with nothing in it.
-2. In this folder:
+1. Settings, Pages, Source: **GitHub Actions**.
+2. For Discord alerts, add a repository secret called `DISCORD_WEBHOOK` with the webhook address.
+3. Run `setup.sql` in a Supabase project. Put that project's URL and publishable key in `CFG` at the top of `host.js`.
 
-       git init -b main
-       git add .
-       git commit -m "Co-op HQ"
-       git remote add origin https://github.com/YOUR_NAME/coop-hq.git
-       git push -u origin main
+## Signing in
 
-3. In the repo: Settings, Pages, Source: **GitHub Actions**.
-4. For Discord alerts: Settings, Secrets and variables, Actions, New repository secret. Name it `DISCORD_WEBHOOK` and paste your webhook address.
-5. Actions tab, Site, Run workflow. In a minute or two the site is at `https://YOUR_NAME.github.io/coop-hq/`.
-6. Open it, press **Set up syncing**, and follow the three steps there. Then choose your backup file.
-7. In Kit, under Your devices, scan the code with your phone and add it to the home screen.
-
-## Good to know
-
-- Your private link is the key to your data. Kit can make a new one, which cuts off every other device until you open the new link there.
-- Lost the link everywhere? Run the setup again from the site with the same Supabase project. Your data stays.
-- Free Supabase projects pause after about a week without use. To prevent that, add your private link as a repository secret called `HQ_LINK`.
-- Discord sends postings that score 60 or more. To change it, add a repository variable called `MIN_SCORE`.
+- One password, set in Kit under Sign-in. No email. The browser sends only a slow hash of it.
+- Without "Keep me signed in", everything stays in that tab and the session ends after six hours at most.
+- Ten wrong tries lock sign-in for 15 minutes. Devices already signed in keep working.
+- A free Supabase project pauses after about a week without use. To prevent that, add a private link as a repository secret called `HQ_LINK`.
+- Discord gets postings that score 60 or more. Change that with a repository variable called `MIN_SCORE`.
