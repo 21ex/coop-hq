@@ -5,7 +5,7 @@ name: Clock
 on:
   workflow_dispatch:
     inputs:
-      test: { description: 'Refresh once now, without starting another wait', type: boolean, default: false }
+      rounds: { description: 'For testing with a short wait: how many rounds to run before stopping. Leave empty for normal use.', type: string, default: '' }
 permissions: { contents: read, actions: write }
 concurrency: { group: clock, cancel-in-progress: false }
 jobs:
@@ -13,15 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: timer
-    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TEST: '${{ inputs.test }}' }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', ROUNDS: '${{ inputs.rounds }}' }
     steps:
       - name: Refresh, then wait again
         run: |
           try() { for i in 1 2 3 4; do "$@" && return 0; sleep $((i * 10)); done; return 1; }
-          if [ "$TEST" = true ]; then try gh workflow run site.yml --ref main; exit; fi
           began=$(try gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" -q .run_started_at)
           waited=$(( ( $(date +%s) - $(date -d "$began" +%s) ) / 60 ))
           echo "Waited $waited minutes"
+          case "$ROUNDS" in [1-5])
+            echo "Test round, $ROUNDS left"
+            if [ "$ROUNDS" -gt 1 ]; then try gh workflow run clock.yml --ref main -f rounds=$((ROUNDS - 1)); fi
+            try gh workflow run site.yml --ref main; exit ;;
+          esac
           if [ "$waited" -lt 60 ]; then
             echo "::warning::The timer environment has no wait set, so the clock stopped. Set its wait timer to 180 minutes."; exit 0
           fi
