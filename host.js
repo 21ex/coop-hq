@@ -60,7 +60,9 @@ const db={doc:p=>({get:async()=>dsnap(p),set:async d=>write(p,d),update:async d=
  collection:c=>{const q={limit:()=>q,get:async()=>csnap(c),onSnapshot:f=>on({c,f:()=>f(csnap(c))})};return q}};
 addEventListener('storage',e=>{if(e.key==='hqdb'){const o=mem.docs;load();tell(new Set([...Object.keys(o),...Object.keys(mem.docs)].filter(p=>!eq(o[p],mem.docs[p]))))}if(e.key==='hqlink'&&!e.newValue)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(link&&Object.keys(load().base).length)sync()}else{if(live)sync();if(live&&Date.now()-feedAt>18e5)getFeed()}});
-addEventListener('online',()=>live&&sync());setInterval(()=>{if(live&&!document.hidden)sync()},15000);
+addEventListener('online',()=>live&&sync());/* gentle on the free plan: every 20 seconds while in use, every 5 minutes when the page is just open */
+let used=Date.now(),asked=Date.now();const touch=()=>{const t=Date.now(),away=t-used>6e4;used=t;if(away&&live&&t-asked>2e4){asked=t;sync()}};for(const e of['pointerdown','keydown','wheel','touchstart'])addEventListener(e,touch,{passive:true,capture:true});
+setInterval(()=>{const t=Date.now();if(live&&!document.hidden&&t-asked>=(t-used<12e4?2e4:3e5)){asked=t;sync()}},5000);
 
 /* the other things the page asks for */
 const clip=async t=>{try{await navigator.clipboard.writeText(t);return true}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();const k=document.execCommand('copy');a.remove();return k}};
