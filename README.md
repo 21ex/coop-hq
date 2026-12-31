@@ -7,6 +7,8 @@ A co-op search dashboard: live postings, tracker, and coding and interview pract
 - `tools/`: reads 19 public internship lists and 146 company job boards, scores each posting, and sends new ones to Discord
 - `.github/workflows/site.yml`: refreshes `feed.json` every three hours and deploys the site
 
+U of T Co-op Portal openings are never in `feed.json`. The clipper extension saves them to the private store under `portal/`, and the page adds them to the list.
+
 No personal data lives in this repo. Applications, notes and code sit in your own Supabase project, behind a private link.
 
 ## Setup

@@ -47,14 +47,16 @@ function write(p,data){load();const cur=mem.docs[p]??null;if(eq(cur,data))return
 /* postings come from feed.json, which the GitHub workflow refreshes. Private wording comes from kit/labels. */
 let feed=null,feedAt=0;
 async function getFeed(){try{const r=await fetch('feed.json',{cache:'no-cache'});if(r.ok){feed=await r.json();feedAt=Date.now()}}catch{}feed||={items:[]};tell(new Set(['feed/latest']))}
-function shownFeed(){if(!feed)return null;const L=load().docs['kit/labels'];if(!L)return feed;const items=feed.items.map(x=>{const t=L.tracks?.[x.track],y={...x};if(t){y.resume=t.resume||x.resume;if(t.why){const w=x.why.split(', ');w[1]=t.why;y.why=w.join(', ')}}for(const c of L.cos||[])if(x.co.toLowerCase().includes(c.co)){y.score=Math.max(0,y.score+c.d);y.why+=', '+c.why}return y});return{...feed,items:items.sort((a,b)=>b.score-a.score)}}
+/* Co-op portal openings come from the clipper extension. They are for co-op students only, so they live in the private store, never in feed.json. */
+const portal=()=>Object.entries(load().docs).filter(([p,d])=>/^portal\/u[\w-]+$/.test(p)&&d?.role).map(([p,d])=>({...d,id:p.slice(7),portal:1,src:'U of T Co-op Portal',score:+d.score||0,len:/^[\d–]+ months$/.test(d.len)?d.len:'',...Object.fromEntries(['co','role','loc','term','posted','track','resume','why','url'].map(k=>[k,String(d[k]??'')]))}));
+function shownFeed(){if(!feed)return null;const L=load().docs['kit/labels'],own=portal(),all=own.length?[...feed.items,...own].sort((a,b)=>b.score-a.score):feed.items;if(!L)return{...feed,items:all};const items=all.map(x=>{const t=L.tracks?.[x.track],y={...x};if(t){y.resume=t.resume||x.resume;if(t.why){const w=x.why.split(', ');w[1]=t.why;y.why=w.join(', ')}}for(const c of L.cos||[])if(x.co.toLowerCase().includes(c.co)){y.score=Math.max(0,y.score+c.d);y.why+=', '+c.why}return y});return{...feed,items:items.sort((a,b)=>b.score-a.score)}}
 
 /* the small database the page talks to */
 const val=p=>p==='feed/latest'?shownFeed():load().docs[p]??null;
 const dsnap=p=>{const d=val(p);return{id:p.split('/')[1],exists:d!=null,data:()=>copyOf(d),metadata:{fromCache:!live}}};
 const csnap=c=>{const D=load().docs;return{docs:Object.keys(D).filter(p=>p.startsWith(c+'/')).map(dsnap),metadata:{fromCache:!live}}};
 let live=false;
-function tell(ch){if(ch.has('kit/labels'))ch.add('feed/latest');for(const s of subs)if(s.p?ch.has(s.p):[...ch].some(p=>p.startsWith(s.c+'/')))s.f()}
+function tell(ch){if(ch.has('kit/labels')||[...ch].some(p=>p.startsWith('portal/')))ch.add('feed/latest');for(const s of subs)if(s.p?ch.has(s.p):[...ch].some(p=>p.startsWith(s.c+'/')))s.f()}
 const on=s=>{subs.push(s);queueMicrotask(()=>{if(s.p!=='feed/latest'||feed)s.f()});return()=>{subs=subs.filter(x=>x!==s)}};
 const db={doc:p=>({get:async()=>dsnap(p),set:async d=>write(p,d),update:async d=>write(p,{...load().docs[p],...d}),delete:async()=>write(p,null),onSnapshot:f=>on({p,f:()=>f(dsnap(p))})}),
  collection:c=>{const q={limit:()=>q,get:async()=>csnap(c),onSnapshot:f=>on({c,f:()=>f(csnap(c))})};return q}};
