@@ -38,6 +38,19 @@ const WHY: Record<number, string> = {
   529: 'Claude is busy right now. Try again in a minute.',
 };
 
+// Opening the site asks whether the key still works. Listing models is free. Remembered for ten minutes.
+let seen = { key: '', at: 0, why: '' };
+async function keyProblem(key: string) {
+  if (!key) return 'No Claude API key is saved yet.';
+  if (seen.key === key && Date.now() - seen.at < 6e5) return seen.why;
+  try {
+    const r = await fetch(API + '/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(5000) });
+    await r.body?.cancel();
+    if (r.ok || r.status === 401 || r.status === 403) { seen = { key, at: Date.now(), why: r.ok ? '' : WHY[r.status] }; return seen.why; }
+  } catch { /* Claude did not answer: a real question will show what is wrong */ }
+  return '';
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
   if (req.method !== 'POST') return say(405, { error: 'POST only' });
@@ -53,7 +66,7 @@ Deno.serve(async (req) => {
     used = (await spent()).usd;
   } catch { return say(503, { error: 'The database did not answer. Try again.' }); }
   const key = env('ANTHROPIC_API_KEY').trim();
-  if (b.check) return say(200, { on: !!key, usd: used, cap: CAP });
+  if (b.check) { const why = await keyProblem(key); return say(200, { on: !why, why, usd: used, cap: CAP }); }
   if (!key) return say(503, { error: 'No Claude API key is saved yet.', code: 'nokey' });
   const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '', kind = KINDS[String(b.kind)] ?? KINDS.write;
   if (!prompt) return say(400, { error: 'Nothing to ask' });
@@ -75,18 +88,20 @@ Deno.serve(async (req) => {
     const e = await r.json().catch(() => null), low = /credit balance/i.test(e?.error?.message ?? '');
     console.log('claude error', r.status, e?.error?.type ?? '');
     await settle(0);
-    return say(502, { error: low ? WHY[402] : WHY[r.status] ?? 'Claude had a problem. Try again.' });
+    if (r.status === 401 || r.status === 403) seen = { key, at: Date.now(), why: WHY[r.status] };
+    return say(502, { error: low ? WHY[402] : WHY[r.status] ?? 'Claude had a problem. Try again.', code: low || [401, 402, 403, 404].includes(r.status) ? 'key' : 'busy' });
   }
   const from = r.body, T = new TextEncoder();
   let gone = false;
   const out = new ReadableStream({
     async start(c) {
       const put = (o: unknown) => { if (!gone) try { c.enqueue(T.encode(JSON.stringify(o) + '\n')); } catch { gone = true; } };
-      let tin = prompt.length / 3, tout = 0, chars = 0, end = '', buf = '', fail = '';
+      let tin = prompt.length / 3, tout = 0, chars = 0, end = '', buf = '', fail = '', beat = 0;
       const D = new TextDecoder();
       try {
         for await (const x of from) {
           buf += D.decode(x, { stream: true });
+          if (Date.now() - beat > 4000) { beat = Date.now(); put({ w: 1 }); } // still thinking: lets the page tell slow from stuck
           for (let i; (i = buf.indexOf('\n')) >= 0;) {
             const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
             if (!l.startsWith('data:')) continue;
