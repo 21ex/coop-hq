@@ -34,4 +34,21 @@ window.ratePortal = function (p, day) {
   if (fits && !CORE.test(t) && BIZ.test(t)) { s -= 35; why.push('mostly a business role'); }
   return { score: Math.max(0, Math.min(100, s)), track: kind[1], why: why.join(', ') };
 };
+
+// One job listed both in the portal and on the public lists becomes one row. The portal row stays, because that is where a co-op student applies.
+const coKey = c => c.toLowerCase().replace(/\(.*?\)/g, '').replace(/royal bank of canada/, 'rbc').replace(/bank of montreal/, 'bmo').replace(/\b(inc|ltd|canada|group|corp|corporation|limited|llp|the|company)\b|[^a-z0-9]/g, '');
+const roleKey = t => [...new Set(t.toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/quality assurance/g, 'qa').replace(/developer|development|engineering/g, 'engineer').split(/[^a-z0-9+#]+/).filter(w => w && !/^(\d+|intern(ship)?|co|op|coop|student|summer|months?|and|of|for|the|in|a|toronto|may|opportunities)$/.test(w)))].sort().join(' ');
+const words = l => l.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 3 && !/^(ontario|canada|multiple|locations?|remote|hybrid)$/.test(w));
+const sameTown = (a, b) => { const A = words(a), B = words(b); return !A.length || !B.length || A.some(w => B.includes(w)); };
+const span = l => { const n = (l || '').match(/\d+/g); return n && [+n[0], +(n[1] || n[0])]; };
+const sameLen = (a, b) => { const A = span(a), B = span(b); return !A || !B || A[0] <= B[1] && B[0] <= A[1]; };
+window.joinPortal = (feed, own) => {
+  const by = new Map(), used = new Set();
+  for (const f of feed) { const k = coKey(f.co) + '|' + roleKey(f.role); by.has(k) ? by.get(k).push(f) : by.set(k, [f]); }
+  const mine = own.map(p => {
+    const rk = roleKey(p.role), f = rk && (by.get(coKey(p.co) + '|' + rk) || []).find(f => sameTown(f.loc || '', p.loc) && sameLen(f.len, p.len)); if (!f) return p;
+    used.add(f.id); return { ...p, alt: f.id, altUrl: f.url, len: p.len || f.len || '', deadline: p.deadline || f.deadline || '' };
+  });
+  return [...feed.filter(f => !used.has(f.id)), ...mine];
+};
 })();
