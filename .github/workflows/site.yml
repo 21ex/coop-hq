@@ -12,7 +12,9 @@ jobs:
     timeout-minutes: 5
     outputs: { go: '${{ steps.age.outputs.go }}' }
     steps:
+      # The newest version, not the one from when this run was queued: another refresh may have finished while it waited.
       - uses: actions/checkout@v7
+        with: { ref: main }
       - id: age
         env: { EVENT: '${{ github.event_name }}' }
         run: |
@@ -28,7 +30,9 @@ jobs:
     timeout-minutes: 15
     environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}' }
     steps:
+      # The newest version, not the one from when this run was queued: another refresh may have finished while it waited.
       - uses: actions/checkout@v7
+        with: { ref: main }
       - name: Refresh postings
         id: feed
         if: github.event_name != 'push'
@@ -40,11 +44,17 @@ jobs:
           python3 -I tools/boards.py tools/boards.json feeds/boards.json || echo '::warning::Company boards were skipped'
           python3 -I tools/feed.py feeds out.json feed.json
           python3 -I -c "import json; d=json.load(open('out.json')); assert d['count']>=60 and len(d['sources'])>=3, 'Too few postings, keeping the old list'"
-          cp feed.json old.json && mv out.json feed.json
+          cp feed.json old.json
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add feed.json && git commit -qm 'Refresh postings'
-          git pull -q --rebase && git push -q
+          # Put the new list on top of whatever is newest, so two changes at once can never clash.
+          saved=no
+          for i in 1 2 3 4; do
+            git fetch -q origin main && git reset -q --hard origin/main && cp out.json feed.json && git add feed.json
+            if git diff --cached --quiet || { git commit -qm 'Refresh postings' && git push -q origin HEAD:main; }; then saved=yes; break; fi
+            sleep $((i * 5))
+          done
+          [ "$saved" = yes ] || echo '::warning::The new list is on the site but could not be saved to the repo'
           python3 -I tools/notify.py old.json feed.json "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY#*/}/" || echo '::warning::Discord message was not sent'
       - name: Collect the site
         run: |
