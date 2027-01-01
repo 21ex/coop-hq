@@ -58,7 +58,9 @@ const csnap=c=>{const D=load().docs;return{docs:Object.keys(D).filter(p=>p.start
 let live=false;
 function tell(ch){if(ch.has('kit/labels')||[...ch].some(p=>p.startsWith('portal/')))ch.add('feed/latest');for(const s of subs)if(s.p?ch.has(s.p):[...ch].some(p=>p.startsWith(s.c+'/')))s.f()}
 const on=s=>{subs.push(s);queueMicrotask(()=>{if(s.p!=='feed/latest'||feed)s.f()});return()=>{subs=subs.filter(x=>x!==s)}};
-const db={doc:p=>({get:async()=>dsnap(p),set:async d=>write(p,d),update:async d=>write(p,{...load().docs[p],...d}),delete:async()=>write(p,null),onSnapshot:f=>on({p,f:()=>f(dsnap(p))})}),
+/* update adds to what is saved, all the way down: passing one lesson must not erase the others */
+const plain=x=>x&&typeof x==='object'&&!Array.isArray(x),mix=(a,b)=>{const o={...a};for(const k in b)o[k]=plain(o[k])&&plain(b[k])?mix(o[k],b[k]):b[k];return o};
+const db={doc:p=>({get:async()=>dsnap(p),set:async d=>write(p,d),update:async d=>write(p,mix(load().docs[p],d)),delete:async()=>write(p,null),onSnapshot:f=>on({p,f:()=>f(dsnap(p))})}),
  collection:c=>{const q={limit:()=>q,get:async()=>csnap(c),onSnapshot:f=>on({c,f:()=>f(csnap(c))})};return q}};
 addEventListener('storage',e=>{if(e.key==='hqdb'){const o=mem.docs;load();tell(new Set([...Object.keys(o),...Object.keys(mem.docs)].filter(p=>!eq(o[p],mem.docs[p]))))}if(e.key==='hqlink'&&!e.newValue)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(link&&Object.keys(load().base).length)sync()}else{if(live)sync();if(live&&Date.now()-feedAt>18e5)getFeed()}});
